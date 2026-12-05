@@ -123,18 +123,108 @@
     sheetOpen = false;
   }
 
+  var SERVICES = {
+    outage: { title: "انقطاع الإنترنت", note: "الإنترنت فاصل أو متقطع، والمشكلة بدأت اليوم.", price: "من 120 ر.س" },
+    wifi: { title: "الراوتر والواي فاي", note: "ضعف الإشارة أو تغيير القناة أو تركيب Wi-Fi 6.", price: "من 150 ر.س" },
+    cctv: { title: "كاميرات المراقبة", note: "تركيب كاميرات أو ربطها بالشبكة المنزلية.", price: "من 200 ر.س" },
+    cable: { title: "التمديدات والكابلات", note: "فحص كابل الشبكة واستبداله بكابل Cat6.", price: "من 90 ر.س" },
+    server: { title: "السيرفرات والشبكات", note: "ضبط سويتش أو راك أو شبكة المكتب.", price: "من 250 ر.س" }
+  };
+  var TAB_OF = {
+    home: "home", services: "services", orders: "orders", account: "account",
+    help: "account", diagnosis: "home", match: "services", book: "services",
+    detail: "orders", confirm: "orders", journey: "orders", report: "orders", splash: ""
+  };
+  var navDepth = 0;
+  var hashSkip = 0;
+
   function syncNav(name) {
-    var tabs = document.querySelectorAll("[data-nav]");
+    var tab = TAB_OF[name] || "";
+    var tabs = document.querySelectorAll("#tabbar [data-tab]");
     for (var i = 0; i < tabs.length; i++) {
-      tabs[i].classList.toggle("on", tabs[i].getAttribute("data-nav") === name);
+      tabs[i].classList.toggle("on", tabs[i].getAttribute("data-tab") === tab);
     }
+    var bar = document.getElementById("tabbar");
+    if (bar) bar.classList.toggle("is-hidden", name === "splash");
+  }
+
+  function hashFor(screen, extra) {
+    extra = extra || {};
+    var service = extra.service || "";
+    var id = extra.id || state.bookingId || "";
+    if (screen === "splash") return "#/welcome";
+    if (screen === "home") return "#/home";
+    if (screen === "services") return "#/services";
+    if (screen === "orders") return "#/orders";
+    if (screen === "account") return "#/account";
+    if (screen === "help") return "#/help";
+    if (screen === "diagnosis") return "#/diagnosis";
+    if (screen === "match") return "#/match";
+    if (screen === "book") return service ? "#/book/" + service : "#/book";
+    if (screen === "detail") return "#/orders/" + id;
+    if (screen === "confirm" || screen === "journey" || screen === "report") return "#/" + screen + "/" + id;
+    return "#/home";
+  }
+
+  function parseHash() {
+    var raw = (location.hash || "").replace(/^#/, "");
+    if (raw.charAt(0) === "/") raw = raw.slice(1);
+    raw = raw.split("?")[0];
+    var parts = raw.split("/");
+    var head = decodeURIComponent(parts[0] || "");
+    var tail = decodeURIComponent(parts[1] || "");
+    if (!head) return { screen: "home", id: "", service: "" };
+    if (head === "welcome") return { screen: "splash", id: "", service: "" };
+    if (head === "orders" && tail) return { screen: "detail", id: tail, service: "" };
+    if (head === "book") return { screen: "book", id: "", service: tail };
+    if (head === "confirm" || head === "journey" || head === "report") return { screen: head, id: tail, service: "" };
+    if (head === "home" || head === "services" || head === "orders" || head === "account" || head === "help" || head === "diagnosis" || head === "match") {
+      return { screen: head, id: "", service: "" };
+    }
+    return { screen: "home", id: "", service: "" };
+  }
+
+  function parentRoute(route) {
+    if (route.screen === "help") return { screen: "account" };
+    if (route.screen === "detail" || route.screen === "confirm" || route.screen === "journey" || route.screen === "report") return { screen: "orders" };
+    if (route.screen === "book" || route.screen === "match" || route.screen === "services") return route.screen === "services" ? { screen: "home" } : { screen: "services" };
+    if (route.screen === "orders" || route.screen === "account" || route.screen === "diagnosis" || route.screen === "splash") return { screen: "home" };
+    if (route.screen !== "home") return { screen: "home" };
+    return null;
+  }
+
+  function renderRoute(route) {
+    if (route.id) {
+      state.bookingId = route.id;
+      storageSet("fn-active-booking", route.id);
+      var found = activeBooking();
+      if (found) state.tech = found.tech;
+    }
+    if (route.screen === "book") state.service = route.service || "";
+    show(route.screen);
+  }
+
+  function navigate(screen, extra, replace) {
+    var hash = hashFor(screen, extra || {});
+    if (location.hash === hash) {
+      renderRoute(parseHash());
+      return;
+    }
+    hashSkip++;
+    if (replace) location.replace(hash);
+    else {
+      location.hash = hash;
+      navDepth++;
+    }
+    renderRoute(parseHash());
   }
 
   function show(name) {
     current = name;
     var screens = document.querySelectorAll(".screen");
     for (var i = 0; i < screens.length; i++) {
-      screens[i].classList.toggle("active", screens[i].getAttribute("data-screen") === name);
+      var on = screens[i].getAttribute("data-screen") === name;
+      screens[i].classList.toggle("active", on);
     }
     syncNav(name);
     if (name !== "home") cancelScan(true);
@@ -148,29 +238,24 @@
     if (name === "match") paintFilters(state.sort);
     if (name === "book") prepareBook();
     if (name === "confirm") paintConfirm();
+    if (name === "detail") paintDetail();
+    if (name === "account") paintAccount();
     syncSwitch();
   }
 
-  function go(name) {
-    if (name === current && name !== "home") return;
-    state.stack.push(name);
-    show(name);
-  }
-
-  function goTab(name) {
-    var homeAt = state.stack.indexOf("home");
-    if (homeAt >= 0) state.stack = state.stack.slice(0, homeAt + 1);
-    else state.stack = ["home"];
-    if (name !== "home") state.stack.push(name);
-    show(state.stack[state.stack.length - 1]);
-  }
+  function go(name) { navigate(name); }
+  function goTab(name) { navigate(name); }
 
   function back() {
     if (sheetOpen) { closeSheet(); return true; }
-    if (state.stack.length <= 1) return false;
-    var leaving = state.stack.pop();
-    if (leaving === "journey") state.journeyDone = false;
-    show(state.stack[state.stack.length - 1]);
+    if (current === "journey") state.journeyDone = false;
+    if (navDepth > 0) {
+      history.back();
+      return true;
+    }
+    var parent = parentRoute(parseHash());
+    if (parent && parent.screen !== current) navigate(parent.screen, parent, true);
+    else if (current !== "home") navigate("home", {}, true);
     return true;
   }
   window.handleBack = back;
@@ -419,11 +504,17 @@
     fillCities();
     setWhen(state.when || "now");
     var person = tech();
-    setText("book-tech-line", "مع " + person.name + " · خلال " + person.eta + " دقائق");
+    var svc = SERVICES[state.service];
+    setText("book-tech-line", (svc ? svc.title + " · " : "") + "مع " + person.name + " · خلال " + person.eta + " دقائق");
     var name = document.getElementById("book-name");
     if (name && !name.value) name.value = "أحمد العبدالله";
     var notes = document.getElementById("book-notes");
-    if (notes && !notes.value) notes.value = "تداخل قنوات الواي فاي، راوتر قديم، وكابل تالف محتمل.";
+    if (notes && state.service && state.serviceStamp !== state.service) {
+      notes.value = svc ? svc.note : notes.value;
+      state.serviceStamp = state.service;
+    } else if (notes && !notes.value) {
+      notes.value = "تداخل قنوات الواي فاي، راوتر قديم، وكابل تالف محتمل.";
+    }
     var district = document.getElementById("book-district");
     if (district && !district.value) district.value = "الملقا";
     var error = document.getElementById("book-error");
@@ -442,15 +533,54 @@
     applyTechChrome();
   }
   function openStoredBooking(id) {
+    var list = loadBookings();
+    var found = null;
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) found = list[i];
+    if (!found) { toast("هذا الحجز غير موجود على الجهاز"); return; }
     state.bookingId = id;
     storageSet("fn-active-booking", id);
+    state.tech = found.tech;
+    navigate("detail", { id: id });
+  }
+  function paintDetail() {
+    var root = document.getElementById("detail-body");
+    if (!root) return;
     var booking = activeBooking();
-    if (!booking) { toast("هذا الحجز غير موجود على الجهاز"); return; }
-    state.tech = booking.tech;
-    state.rating = booking.rating || 5;
-    if (booking.status === "rated" || booking.status === "done") go("report");
-    else if (booking.status === "confirmed") go("confirm");
-    else go("journey");
+    if (!booking) {
+      root.innerHTML = '<div class="glass order-card" style="text-align:center;padding:22px 16px"><div class="hd" style="font-size:18px;font-weight:800">الحجز غير موجود</div><div style="color:var(--muted);margin:8px 0 14px">ربما تم مسحه من هذا الجهاز.</div><div class="btn" data-action="go-orders">العودة لطلباتي</div></div>';
+      return;
+    }
+    var person = TECHS[booking.tech] || TECHS.sultan;
+    var svc = SERVICES[booking.service] || { title: "زيارة فني شبكات" };
+    var when = booking.when === "later" ? formatWhen(booking.scheduledAt) : "في أقرب وقت";
+    root.innerHTML = '<div class="glass" style="border-radius:26px;padding:16px;text-align:center;background:linear-gradient(150deg,rgba(123,92,255,.28),rgba(34,211,238,.1))"><div style="font-size:12px;color:var(--muted)">رقم الحجز</div><div class="num hd gt" style="font-size:34px;margin-top:4px">' + esc(booking.id) + "</div></div>"
+      + '<div class="glass" style="border-radius:22px;padding:14px 16px;display:flex;flex-direction:column;gap:8px">'
+      + rowLine("الخدمة", svc.title)
+      + rowLine("الفني", person.name)
+      + rowLine("العميل", booking.name + " · " + booking.phone)
+      + rowLine("الموقع", booking.city + " · " + booking.district)
+      + '<div style="font-size:13px;color:var(--muted)">' + esc(booking.address) + "</div>"
+      + rowLine("الوقت", when)
+      + rowLine("التقدير", "345 ر.س")
+      + "</div>"
+      + '<div class="glass" style="border-radius:18px;padding:12px 14px;font-size:13px;line-height:1.6;color:var(--muted)">' + esc(booking.notes || "بدون ملاحظات") + "</div>"
+      + '<div class="btn" data-action="track">تتبّع الطلب</div>'
+      + '<div class="btn gl" data-action="open-report">التقرير والتقييم</div>'
+      + '<div class="btn gl" data-action="go-services">احجز خدمة أخرى</div>';
+  }
+  function rowLine(label, value) {
+    return '<div style="display:flex;justify-content:space-between;gap:8px"><span style="color:var(--muted)">' + esc(label) + "</span><b>" + esc(value) + "</b></div>";
+  }
+  function paintAccount() {
+    var profile = {};
+    try { profile = JSON.parse(storageGet("fn-profile") || "{}"); } catch (err) { profile = {}; }
+    var latest = loadBookings()[0];
+    setText("profile-name", profile.name || (latest && latest.name) || "أحمد العبدالله");
+    var city = profile.city || (latest && latest.city) || "الرياض";
+    var district = profile.district || (latest && latest.district) || "حي الملقا";
+    setText("profile-place", city + " · " + district);
+    var phone = document.getElementById("profile-phone");
+    if (phone && !phone.value) phone.value = profile.phone || (latest && latest.phone) || "";
   }
   function submitBooking() {
     var name = fieldValue("book-name").trim();
@@ -488,6 +618,7 @@
       when: when,
       scheduledAt: when === "later" ? scheduledAt : "",
       tech: state.tech,
+      service: state.service || "",
       status: "confirmed",
       rating: 0,
       estimate: 345
@@ -674,7 +805,7 @@
       root.innerHTML = '<div class="glass order-card" style="text-align:center;padding:22px 16px">'
         + '<div class="hd" style="font-size:18px;font-weight:800">لا توجد حجوزات</div>'
         + '<div style="color:var(--muted);font-size:13px;line-height:1.7;margin:8px 0 16px">بعد تأكيد الزيارة تظهر هنا، ومحفوظة على هذا الجهاز فقط.</div>'
-        + '<div class="btn" data-action="go-home">ابدأ من الفحص</div></div>';
+        + '<div class="btn" data-action="go-services">تصفّح الخدمات</div></div>';
       return;
     }
     var html = "";
@@ -722,11 +853,9 @@
       haptic();
       return;
     }
-    var tab = event.target.closest("[data-nav]");
+    var tab = event.target.closest("[data-tab]");
     if (tab) {
-      var dest = tab.getAttribute("data-nav");
-      if (dest === "diagnosis") go("diagnosis");
-      else goTab(dest);
+      navigate(tab.getAttribute("data-tab"));
       return;
     }
     var sort = event.target.closest("[data-sort]");
@@ -742,9 +871,27 @@
     }
     var action = actionEl.getAttribute("data-action");
     if (action === "start") {
-      state.stack = ["splash", "home"];
-      show("home");
+      navigate("home");
       toast("أهلًا أحمد");
+    } else if (action === "book-service") {
+      state.service = actionEl.getAttribute("data-service") || "";
+      state.serviceStamp = "";
+      navigate("book", { service: state.service });
+    } else if (action === "help") {
+      navigate("help");
+    } else if (action === "go-orders") {
+      navigate("orders");
+    } else if (action === "go-services") {
+      navigate("services");
+    } else if (action === "save-profile") {
+      storageSet("fn-profile", JSON.stringify({
+        name: (document.getElementById("profile-name") || {}).textContent || "أحمد العبدالله",
+        phone: fieldValue("profile-phone"),
+        city: "الرياض",
+        district: "حي الملقا"
+      }));
+      paintAccount();
+      toast("تم حفظ الملف على هذا الجهاز");
     } else if (action === "scan-go") {
       if (current !== "home") goTab("home");
       startScan();
@@ -784,10 +931,7 @@
       if (state.bookingId) updateBooking(state.bookingId, { status: "rated", rating: state.rating });
       haptic();
       toast("شكرًا، تم إرسال تقييم " + state.rating + " من 5");
-      setTimeout(function () {
-        state.stack = ["splash", "home"];
-        show("home");
-      }, 750);
+      setTimeout(function () { navigate("orders"); }, 750);
     } else if (action === "toggle-theme") {
       applyTheme(state.theme === "light" ? "dark" : "light");
       haptic();
@@ -803,15 +947,14 @@
       state.order = null;
       state.rating = 5;
       paintStars();
-      state.stack = ["splash"];
-      show("splash");
+      navigate("home", {}, true);
       toast("تم تسجيل الخروج");
     } else if (action === "go-home") {
-      goTab("home");
+      navigate("home");
     } else if (action === "open-journey") {
-      go("journey");
+      navigate("journey", { id: state.bookingId });
     } else if (action === "open-report") {
-      go("report");
+      navigate("report", { id: state.bookingId });
     }
   });
 
@@ -834,9 +977,21 @@
   var saved = params.get("theme") || storageGet("fn-theme") || "dark";
   applyTheme(saved);
   if (!state.bookingId) state.bookingId = storageGet("fn-active-booking");
-  var initial = params.get("screen") || "splash";
-  state.stack = initial === "splash" ? ["splash"] : ["splash", initial];
-  show(initial);
+  window.addEventListener("hashchange", function () {
+    if (hashSkip > 0) { hashSkip--; return; }
+    if (navDepth > 0) navDepth--;
+    renderRoute(parseHash());
+  });
+  var boot = location.hash;
+  if (!boot || boot === "#" || boot === "#/") {
+    var queryScreen = params.get("screen");
+    var bootHash = queryScreen ? hashFor(queryScreen, { id: params.get("id") || state.bookingId || "", service: params.get("service") || "" }) : "#/home";
+    hashSkip++;
+    location.replace(bootHash);
+    renderRoute(parseHash());
+  } else {
+    renderRoute(parseHash());
+  }
   paintStars();
   highlightTech(document.querySelector('#tech-scroller [data-tech="sultan"]'));
 

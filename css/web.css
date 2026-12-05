@@ -1,10 +1,40 @@
 .desktop-bg { display: none; }
 .brand-panel { display: none; }
 
-.screen:not(.active) {
-  opacity: 0;
-  visibility: hidden;
-  transition: none;
+.screen {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transform: translateY(14px);
+  transition: none !important;
+}
+.screen.active {
+  opacity: 1 !important;
+  visibility: visible !important;
+  pointer-events: auto !important;
+  transform: none;
+  transition: opacity .2s ease, transform .2s ease !important;
+  z-index: 2;
+}
+.screen .nav { display: none !important; }
+#tabbar { z-index: 40; }
+#tabbar.is-hidden { display: none; }
+#tabbar .t, .svc, .order-card, .btn, .ibtn { transition: transform .12s ease, opacity .12s ease; }
+#tabbar .t:active, .svc:active, .order-card:active, .btn:active, .ibtn:active { transform: scale(.97); }
+#screen-diagnosis .abs[style*="bottom:32px"],
+#screen-report .abs[style*="bottom:28px"],
+#screen-journey .abs[style*="bottom:30px"] { bottom: 96px !important; }
+.book-scroll { bottom: 96px !important; }
+#screen-confirm .abs[style*="top:128px"] { bottom: 96px; overflow: auto; }
+#screen-account .abs[style*="top:118px"],
+#screen-services .svc-list,
+#screen-help .help-list,
+#screen-detail .detail-list { bottom: 96px; overflow: auto; }
+.svc { border-radius: 22px; padding: 14px; display: flex; align-items: center; gap: 12px; cursor: pointer; }
+.svc .mark {
+  width: 44px; height: 44px; border-radius: 14px; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(123, 92, 255, .16); color: #C4B5FF;
 }
 .field[hidden] { display: none !important; }
 .book-scroll {
